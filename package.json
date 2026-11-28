@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "WhatsApp account sell bot with Telegram + Firebase",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "start": "node index.js"
   },
