@@ -1,11 +1,13 @@
-const crypto = require('crypto'); // FIX: Added to resolve "crypto is not defined" error
-const express = require('express');
-const { Telegraf, Markup } = require('telegraf');
-const admin = require('firebase-admin');
-const makeWASocket = require('@whiskeysockets/baileys').default;
-const { BufferJSON, initAuthCreds, DisconnectReason } = require('@whiskeysockets/baileys');
-const pino = require('pino');
-require('dotenv').config();
+import crypto from 'crypto';
+import express from 'express';
+import { Telegraf, Markup } from 'telegraf';
+import admin from 'firebase-admin';
+import makeWASocket, { BufferJSON, initAuthCreds, DisconnectReason } from '@whiskeysockets/baileys';
+import pino from 'pino';
+import dotenv from 'dotenv';
+import fs from 'fs';
+
+dotenv.config();
 
 // ==========================================
 // FIREBASE INIT (Render-compatible)
@@ -13,7 +15,6 @@ require('dotenv').config();
 let serviceAccount;
 
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-    // Render / production: read from environment variable
     try {
         serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     } catch (err) {
@@ -21,9 +22,9 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT) {
         process.exit(1);
     }
 } else {
-    // Local dev fallback
     try {
-        serviceAccount = require('./serviceAccountKey.json');
+        const fileContent = fs.readFileSync('./serviceAccountKey.json', 'utf8');
+        serviceAccount = JSON.parse(fileContent);
     } catch (err) {
         console.error('❌ No FIREBASE_SERVICE_ACCOUNT env var and serviceAccountKey.json not found.');
         process.exit(1);
