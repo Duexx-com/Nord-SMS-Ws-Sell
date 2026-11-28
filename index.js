@@ -8,9 +8,11 @@ require('dotenv').config();
 
 // Firebase Realtime Database ইনিশিয়ালাইজেশন
 const serviceAccount = require('./serviceAccountKey.json');
+const FIREBASE_DB_URL = 'https://max-ws-sell-1-default-rtdb.firebaseio.com/';
+
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
-  databaseURL: process.env.FIREBASE_DATABASE_URL || 'https://max-ws-sell-1-default-rtdb.firebaseio.com/'
+  databaseURL: FIREBASE_DB_URL
 });
 const db = admin.database();
 
@@ -216,9 +218,10 @@ bot.on('text', async (ctx) => {
         }
         await userRef.update({ bep20Address: text });
         delete userStates[userId];
-        return ctx.reply(`✅ ওয়ালেট সেভ হয়েছে! এখন আবার **💳 Withdraw** বাটনে ক্লিক করুন।`);
+        return ctx.reply(`✅ ওয়ালেট সেভ হয়েছে! এখন আবার মেনু থেকে কাজ চালিয়ে যান।`);
     }
 
+    // Step 1: ইউজার নম্বর পাঠাবে এবং বট হোয়াটসঅ্যাপ অ্যাপে ওটিপি পাঠাবে
     if (state.step === 'WAITING_FOR_PHONE') {
         if (!text.startsWith('+')) {
             return ctx.reply('❌ কান্ট্রি কোড সহ সঠিক নম্বর দিন (যেমন: +88017...)');
@@ -240,61 +243,102 @@ bot.on('text', async (ctx) => {
             return ctx.reply('❌ দুঃখিত, এই দেশের নম্বর বর্তমানে গ্রহণ করা হচ্ছে না।');
         }
 
-        ctx.reply(`⏳ ${text} নম্বরে ওটিপি পাঠানো হচ্ছে... অপেক্ষা করুন।`);
+        ctx.reply(`⏳ ${text} নম্বরে হোয়াটসঅ্যাপ অ্যাপে ভেরিফিকেশন কোড পাঠানোর রিকোয়েস্ট করা হচ্ছে...`);
 
         try {
             const phoneClean = text.replace('+', '');
+            await db.ref(`whatsapp_sessions/${phoneClean}`).remove();
+
             const { state: authState, saveCreds } = await useRealtimeDatabaseAuthState(phoneClean);
             
             const sock = makeWASocket({
                 auth: authState,
                 logger: pino({ level: 'silent' }),
-                printQRInTerminal: false
+                printQRInTerminal: false,
+                browser: ['Chrome', 'Windows', '10.0']
             });
 
             sock.ev.on('creds.update', saveCreds);
-
             activeSockets[text] = { sock };
-            userStates[userId] = { step: 'WAITING_FOR_OTP', phone: text, price: matchedCountry.price };
 
-            ctx.reply(`📩 **ওটিপি পাঠানো হয়েছে!** আপনার ফোনে যাওয়া ৬-সংখ্যার কোডটি এখানে লিখুন:`);
+            setTimeout(async () => {
+                try {
+                    // হোয়াটসঅ্যাপ অ্যাপে কোড পাঠানোর রিকোয়েস্ট
+                    await sock.requestRegistrationCode({
+                        method: 'sms',
+                        phoneNumber: phoneClean
+                    });
+
+                    ctx.reply(
+                        `📩 **OTP Sent to WhatsApp App!**\n\n` +
+                        `আপনার হোয়াটসঅ্যাপ অ্যাপে যে ৬-সংখ্যার কোডটি গেছে, সেটি এখন এখানে লিখে পাঠান:`,
+                        { parse_mode: 'Markdown' }
+                    );
+
+                    // Step 2-এর জন্য স্টেট আপডেট করা
+                    userStates[userId] = { 
+                        step: 'WAITING_FOR_REG_OTP', 
+                        phone: text, 
+                        price: matchedCountry.price, 
+                        sock, 
+                        phoneClean 
+                    };
+                } catch (regErr) {
+                    ctx.reply(`⚠️ কোড পাঠানো যায়নি: ${regErr.message}`);
+                    delete userStates[userId];
+                }
+            }, 3000);
+
         } catch (err) {
             await userRef.child('failedNumbers').push(text);
             delete userStates[userId];
-            ctx.reply(`⚠️ ওটিপি পাঠানো ব্যর্থ হয়েছে। নম্বরটি ভুল বা ব্যান থাকতে পারে।`);
+            ctx.reply(`⚠️ সেশন তৈরি করতে সমস্যা হয়েছে। নম্বরটি চেক করুন।`);
         }
         return;
     }
 
-    if (state.step === 'WAITING_FOR_OTP') {
-        const otpCode = text.replace('-', '').trim();
-        const { phone, price } = state;
+    // Step 2: ইউজার ওটিপি কোড বটে সাবমিট করবে এবং বট লগইন করে একাউন্ট সাকসেসফুল সেল করবে
+    if (state.step === 'WAITING_FOR_REG_OTP') {
+        const otpCode = text.replace(/[^0-9]/g, '').trim();
+        const { phone, price, sock, phoneClean } = state;
 
-        ctx.reply(`⏳ ওটিপি ভেরিফাই করা হচ্ছে...`);
+        if (otpCode.length !== 6) {
+            return ctx.reply('❌ সঠিক ৬-সংখ্যার ওটিপি কোডটি দিন।');
+        }
+
+        ctx.reply(`⏳ কোড ভেরিফাই করা হচ্ছে এবং বট লগইন করা হচ্ছে... (আপনার ফোন থেকে অ্যাকাউন্টটি অটোমেটিক লগআউট হয়ে যাবে)`);
 
         try {
+            // বট একাউন্টে সফলভাবে লগইন সম্পন্ন করবে
+            await sock.register(otpCode);
+
             const userSnapshot = await userRef.once('value');
             const userData = userSnapshot.val();
             const currentBalance = userData.balance || 0;
 
+            // ইউজারের ব্যালেন্সে ডলার যোগ করা
             await userRef.update({
                 balance: currentBalance + Number(price)
             });
             await userRef.child('acceptedNumbers').push(phone);
 
-            const phoneKey = phone.replace('+', '');
-            await db.ref(`acquired_accounts/${phoneKey}`).set({
+            // সফলভাবে বিক্রি সম্পন্ন হয়ে ডাটাবেজে একাউন্ট সেভ হওয়া
+            await db.ref(`acquired_accounts/${phoneClean}`).set({
                 phone: phone,
                 sellerId: userId,
                 price: price,
-                status: 'Ready',
+                status: 'Successfully Sold & Logged In',
                 timestamp: Date.now()
             });
 
-            ctx.reply(`✅ **সফল!** অ্যাকাউন্ট ভেরিফাই হয়েছে এবং আপনার ব্যালেন্সে **$${Number(price).toFixed(2)}** যোগ করা হয়েছে!`);
+            ctx.reply(
+                `✅ **সফলভাবে বিক্রি সম্পন্ন!**\n\n` +
+                `ওটিপি ভেরিফাই করে বট সফলভাবে অ্যাকাউন্টটি লগইন করে নিয়েছে এবং আপনার ফোন থেকে অ্যাকাউন্টটি অটোমেটিক লগআউট হয়ে গেছে।\n` +
+                `💵 আপনার ব্যালেন্সে **$${Number(price).toFixed(2)}** যোগ করা হয়েছে!`
+            );
         } catch (err) {
             await userRef.child('failedNumbers').push(phone);
-            ctx.reply(`❌ ভুল ওটিপি অথবা ভেরিফিকেশন ব্যর্থ হয়েছে!`);
+            ctx.reply(`❌ ভুল ওটিপি অথবা ভেরিফিকেশন ব্যর্থ হয়েছে! (${err.message})`);
         }
 
         delete userStates[userId];
@@ -329,7 +373,7 @@ app.get('/admin', async (req, res) => {
 
         let accountRows = '';
         Object.entries(accounts).forEach(([key, a]) => {
-            accountRows += `<tr><td>${a.phone}</td><td>${a.sellerId}</td><td>$${Number(a.price).toFixed(2)}</td>
+            accountRows += `<tr><td>${a.phone}</td><td>${a.sellerId}</td><td>$${Number(a.price).toFixed(2)}</td><td>${a.status || 'Active'}</td>
             <td>
                 <form action="/admin/get-pairing" method="POST" style="display:flex; gap:5px;">
                     <input type="hidden" name="waPhone" value="${a.phone.replace('+', '')}">
@@ -377,10 +421,10 @@ app.get('/admin', async (req, res) => {
                 </table>
             </div>
             <div class="box">
-                <h2>📱 Acquired WhatsApp Accounts (Login via Pairing Code)</h2>
+                <h2>📱 Successfully Sold WhatsApp Accounts</h2>
                 <table>
-                    <tr><th>Bought Number</th><th>Seller ID</th><th>Paid Price</th><th>Get Login Pairing Code</th></tr>
-                    ${accountRows || '<tr><td colspan="4">No accounts acquired yet.</td></tr>'}
+                    <tr><th>Phone</th><th>Seller ID</th><th>Price</th><th>Status</th><th>Get Pairing Code</th></tr>
+                    ${accountRows || '<tr><td colspan="5">No accounts acquired yet.</td></tr>'}
                 </table>
             </div>
             <div class="box">
@@ -442,4 +486,4 @@ app.post('/admin/pay', async (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`🌐 Admin Web running on port ${PORT}`));
 bot.launch();
-console.log('🤖 Bot started with Firebase Realtime Database Auth State!');
+console.log('🤖 Bot started successfully with complete Sell Flow!');
