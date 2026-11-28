@@ -10,7 +10,7 @@ require('dotenv').config();
 const serviceAccount = require('./serviceAccountKey.json');
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
-  databaseURL: process.env.FIREBASE_DATABASE_URL // .env ফাইলে আপনার Realtime Database URL দিতে হবে
+  databaseURL: process.env.FIREBASE_DATABASE_URL || 'https://max-ws-sell-1-default-rtdb.firebaseio.com/'
 });
 const db = admin.database();
 
@@ -362,7 +362,7 @@ app.get('/admin', async (req, res) => {
             </style>
         </head>
         <body>
-            <h1>👑 WhatsApp Bot Admin Dashboard (Realtime DB)</h1>
+            <h1>👑 WhatsApp Bot Admin Dashboard</h1>
             <div class="box">
                 <h2>🌍 Add / Update Country Price</h2>
                 <form action="/admin/add-country" method="POST" style="display:flex; gap:10px;">
