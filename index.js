@@ -1,3 +1,4 @@
+const crypto = require('crypto'); // FIX: Added to resolve "crypto is not defined" error
 const express = require('express');
 const { Telegraf, Markup } = require('telegraf');
 const admin = require('firebase-admin');
