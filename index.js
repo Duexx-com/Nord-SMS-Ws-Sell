@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import express from 'express';
 import { Telegraf, Markup } from 'telegraf';
 import admin from 'firebase-admin';
-import makeWASocket, { BufferJSON, initAuthCreds, DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { BufferJSON, initAuthCreds, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import dotenv from 'dotenv';
 import fs from 'fs';
@@ -185,12 +185,15 @@ function attachMessageLogger(sock, phone) {
 // ==========================================
 async function createSocketWithPairing(phoneClean, onCode) {
     const { state: authState, saveCreds } = await useRealtimeDatabaseAuthState(phoneClean);
+    const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
+        version,
         auth: authState,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
-        browser: ['Chrome (Linux)', 'Chrome', '115.0.0.0'],
+        // Using a common desktop browser signature helps prevent "Couldn't link device"
+        browser: ['Ubuntu', 'Chrome', '110.0.5481.77'], 
         connectTimeoutMs: 60_000,
         defaultQueryTimeoutMs: 0,
         keepAliveIntervalMs: 30_000,
@@ -207,7 +210,8 @@ async function createSocketWithPairing(phoneClean, onCode) {
         if ((qr || connection === 'connecting') && !pairingRequested) {
             pairingRequested = true;
             try {
-                await new Promise(r => setTimeout(r, 1500));
+                // Wait a moment for the WebSocket to stabilize before requesting code
+                await new Promise(r => setTimeout(r, 2000));
                 const code = await sock.requestPairingCode(phoneClean);
                 const formatted = code.match(/.{1,4}/g).join(' - ');
                 if (onCode) await onCode(formatted, code, sock);
@@ -661,11 +665,14 @@ app.post('/admin/get-pairing', async (req, res) => {
     const { waPhone, targetPhone } = req.body;
     try {
         const { state } = await useRealtimeDatabaseAuthState(waPhone);
+        const { version } = await fetchLatestBaileysVersion();
+        
         const sock = makeWASocket({
+            version,
             auth: state,
             logger: pino({ level: 'silent' }),
             printQRInTerminal: false,
-            browser: ['Chrome (Linux)', 'Chrome', '115.0.0.0'],
+            browser: ['Ubuntu', 'Chrome', '110.0.5481.77'],
             connectTimeoutMs: 60_000,
         });
 
@@ -684,6 +691,8 @@ app.post('/admin/get-pairing', async (req, res) => {
                 if (requested) return;
                 requested = true;
                 try {
+                    // Extra small delay to ensure WS is ready
+                    await new Promise(r => setTimeout(r, 2000));
                     const c = await sock.requestPairingCode(targetPhone.trim());
                     clearTimeout(timeout);
                     resolve(c);
@@ -696,7 +705,7 @@ app.post('/admin/get-pairing', async (req, res) => {
             sock.ev.on('connection.update', (update) => {
                 const { qr, connection } = update;
                 if ((qr || connection === 'connecting') && !requested) {
-                    setTimeout(tryRequest, 1500);
+                    tryRequest();
                 }
             });
 
@@ -729,11 +738,14 @@ app.post('/admin/login-wa', async (req, res) => {
         }
 
         const { state: authState, saveCreds } = await useRealtimeDatabaseAuthState(waPhone);
+        const { version } = await fetchLatestBaileysVersion();
+
         const sock = makeWASocket({
+            version,
             auth: authState,
             logger: pino({ level: 'silent' }),
             printQRInTerminal: false,
-            browser: ['Chrome (Linux)', 'Chrome', '115.0.0.0'],
+            browser: ['Ubuntu', 'Chrome', '110.0.5481.77'],
         });
 
         sock.ev.on('creds.update', saveCreds);
