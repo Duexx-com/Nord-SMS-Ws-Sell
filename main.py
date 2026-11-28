@@ -33,7 +33,6 @@ class DummyServer(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"Combined Bot is running!")
 
-    # Render এর হেলথ চেকের জন্য HEAD মেথড
     def do_HEAD(self):
         self.send_response(200)
         self.end_headers()
@@ -44,7 +43,7 @@ def run_dummy_server():
     server.serve_forever()
 
 # ==========================================
-# ২. টেলিগ্রাম মেনু বট (python-telegram-bot)
+# ২. টেলিগ্রাম মেনু বট
 # ==========================================
 ASK_AMOUNT, ASK_CONFIRM = range(2)
 
@@ -105,6 +104,13 @@ async def receive_userbot_reply(update: Update, context: ContextTypes.DEFAULT_TY
         await update.message.reply_text(f"✅ Response from Bot 2:\n\n{reply_text}")
 
 def run_telegram_bot():
+    # ⚠️ মেইন থ্রেডে ইভেন্ট লুপ তৈরি করা (Python 3.14 ফিক্স)
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
     app = Application.builder().token(BOT_TOKEN).build()
     withdraw_conv = ConversationHandler(
         entry_points=[CallbackQueryHandler(withdraw_start, pattern='^withdraw$')],
@@ -128,7 +134,7 @@ def run_telegram_bot():
 # ৩. ইউজারবট (Telethon) - Python 3.14 Fix
 # ==========================================
 def run_userbot():
-    # Python 3.14 এ নতুন থ্রেডে Event Loop তৈরি করার জন্য
+    # নতুন থ্রেডে ইভেন্ট লুপ তৈরি করা
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
