@@ -1,5 +1,6 @@
 import os
 import re
+import asyncio
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -14,10 +15,10 @@ from telethon.sessions import StringSession
 # ==========================================
 # ENVIRONMENT VARIABLES (Render এ সেট করবেন)
 # ==========================================
-BOT_TOKEN = os.environ.get('BOT_TOKEN')
+BOT_TOKEN = os.environ.get('BOT_TOKEN', 'YOUR_BOT_TOKEN_HERE')
 API_ID = int(os.environ.get('API_ID', 0))
-API_HASH = os.environ.get('API_HASH')
-SESSION_STR = os.environ.get('TG_SESSION_STRING')
+API_HASH = os.environ.get('API_HASH', '')
+SESSION_STR = os.environ.get('TG_SESSION_STRING', '')
 ADMIN_GROUP_ID = int(os.environ.get('ADMIN_GROUP_ID', 0))
 YOUR_PERSONAL_ID = int(os.environ.get('YOUR_PERSONAL_ID', 0))
 MENU_BOT = os.environ.get('MENU_BOT', 'YourMenuBot')
@@ -31,6 +32,11 @@ class DummyServer(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Combined Bot is running!")
+
+    # Render এর হেলথ চেকের জন্য HEAD মেথড
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
 
 def run_dummy_server():
     port = int(os.environ.get("PORT", 8080))
@@ -119,9 +125,13 @@ def run_telegram_bot():
     app.run_polling()
 
 # ==========================================
-# ৩. ইউজারবট (Telethon)
+# ৩. ইউজারবট (Telethon) - Python 3.14 Fix
 # ==========================================
 def run_userbot():
+    # Python 3.14 এ নতুন থ্রেডে Event Loop তৈরি করার জন্য
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
     client = TelegramClient(StringSession(SESSION_STR), API_ID, API_HASH)
 
     @client.on(events.NewMessage(from_users=MENU_BOT))
@@ -158,14 +168,9 @@ def run_userbot():
     client.run_until_disconnected()
 
 # ==========================================
-# ৪. মেইন ফাংশন (দুটোকে একসাথে চালাবে)
+# ৪. মেইন ফাংশন
 # ==========================================
 if __name__ == '__main__':
-    # Render-এর ডামি সার্ভার চালু
     threading.Thread(target=run_dummy_server, daemon=True).start()
-    
-    # Userbot-কে আলাদা থ্রেডে চালু
     threading.Thread(target=run_userbot, daemon=True).start()
-    
-    # মূল থ্রেডে Menu Bot চালু
     run_telegram_bot()
