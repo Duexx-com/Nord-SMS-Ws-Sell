@@ -1,0 +1,17 @@
+{
+  "name": "whatsapp-bot-panel",
+  "version": "1.0.0",
+  "description": "Telegram WhatsApp Sell Bot with Admin Web Dashboard and Firebase Realtime DB",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "firebase-admin": "^12.1.0",
+    "pino": "^8.20.0",
+    "telegraf": "^4.16.3"
+  }
+}
